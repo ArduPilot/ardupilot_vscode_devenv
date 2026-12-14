@@ -339,7 +339,7 @@ export class apTerminalMonitor {
 					// get directory of the file
 					pythonPath = vscode.Uri.parse(pythonPath.fsPath.substring(0, pythonPath.fsPath.lastIndexOf('/')));
 				}
-				this.terminal.sendText(`source ${pythonPath.fsPath}/activate`, true);
+				this.terminal.sendText(`source ${ProgramUtils.quotePosixShellArgument(`${pythonPath.fsPath}/activate`)}`, true);
 			}
 		}
 	}

@@ -158,10 +158,9 @@ class DebugServerPseudoterminal implements vscode.Pseudoterminal {
 			LINES: this.dimensions?.rows?.toString() || '24'
 		};
 
-		this.process = spawn(`"${this.command}"`, this.args, {
+		this.process = spawn(this.command, this.args, {
 			env,
-			stdio: ['pipe', 'pipe', 'pipe'],
-			shell: true
+			stdio: ['pipe', 'pipe', 'pipe']
 		});
 
 		if (this.process.stdout) {
@@ -994,13 +993,13 @@ export class APLaunchConfigurationProvider implements vscode.DebugConfigurationP
 
 					const tmuxPath = tmux.path;
 					const tmuxCommand = `"${tmuxPath}" new-session -s "${this.tmuxSessionName}" -n "SimVehicle"`;
-					const simVehicleCmd = `${await ProgramUtils.PYTHON()} ${simVehiclePath} --no-rebuild -v ${vehicleType} ${additionalArgs} ${apConfig.simVehicleCommand || ''}`;
+					const simVehicleCmd = `${ProgramUtils.quotePosixShellArgument(await ProgramUtils.PYTHON())} ${ProgramUtils.quotePosixShellArgument(simVehiclePath)} --no-rebuild -v ${vehicleType} ${additionalArgs} ${apConfig.simVehicleCommand || ''}`;
 					this.simVehicleCommand = simVehicleCmd; // Store the command for cleanup
 					APLaunchConfigurationProvider.log.log(`DEBUG: Running SITL simulation: ${simVehicleCmd}`);
 
 					// Start the SITL simulation in a terminal using apTerminalMonitor
 					this.debugSessionTerminal = new apTerminalMonitor('ArduPilot SITL');
-					await this.debugSessionTerminal.runCommand(`cd ${workspaceRoot}`);
+					await this.debugSessionTerminal.runCommand(`cd ${ProgramUtils.quotePosixShellArgument(workspaceRoot)}`);
 					// we push following commands back to back without waiting, as most of them will run till debugging is over.
 					this.debugSessionTerminal.runCommand(`if ! "${tmuxPath}" has-session -t "${this.tmuxSessionName}" 2>/dev/null; then ${tmuxCommand}; fi`).catch(error => {
 						APLaunchConfigurationProvider.log.log(`Failed to create tmux session: ${error}`);
@@ -1082,14 +1081,14 @@ export class APLaunchConfigurationProvider implements vscode.DebugConfigurationP
 					// Set up the environment to use gdbserver through TMUX_PREFIX
 					const tmuxPath = tmux.path;
 					const tmuxCommand = `"${tmuxPath}" new-session -s "${this.tmuxSessionName}" -n "SimVehicle"`;
-					const simVehicleCmd = `export TMUX_PREFIX="gdbserver localhost:${gdbPort}" && ${await ProgramUtils.PYTHON()} ${simVehiclePath} --no-rebuild -v ${vehicleType} ${additionalArgs} ${apConfig.simVehicleCommand || ''}`;
+					const simVehicleCmd = `export TMUX_PREFIX="gdbserver localhost:${gdbPort}" && ${ProgramUtils.quotePosixShellArgument(await ProgramUtils.PYTHON())} ${ProgramUtils.quotePosixShellArgument(simVehiclePath)} --no-rebuild -v ${vehicleType} ${additionalArgs} ${apConfig.simVehicleCommand || ''}`;
 					this.simVehicleCommand = simVehicleCmd; // Store the command for cleanup
 					APLaunchConfigurationProvider.log.log(`DEBUG: Running SITL simulation with gdbserver: ${simVehicleCmd}`);
 
 					// Start the SITL simulation in a terminal using apTerminalMonitor
 					this.debugSessionTerminal = new apTerminalMonitor('ArduPilot SITL');
 					await this.debugSessionTerminal.createTerminal();
-					await this.debugSessionTerminal.runCommand(`cd ${workspaceRoot}`);
+					await this.debugSessionTerminal.runCommand(`cd ${ProgramUtils.quotePosixShellArgument(workspaceRoot)}`);
 					// we push following commands back to back without waiting, as most of them will run till debugging is over.
 					// Check if tmux session already exists before creating it
 					this.debugSessionTerminal.runCommand(`if ! "${tmuxPath}" has-session -t "${this.tmuxSessionName}" 2>/dev/null; then ${tmuxCommand}; fi`, { nonblocking: true }).catch(error => {
@@ -1280,15 +1279,15 @@ export class APLaunchConfigurationProvider implements vscode.DebugConfigurationP
 
 		// Start OpenOCD server for debugging using pseudoterminal (expects firmware already flashed)
 		const openOCDArgs = [
-			'-c', `"gdb port ${gdbPort}"`,
-			'-f', `"${openOCDHelperPath}"`,
-			'-f', '"interface/stlink.cfg"',
-			'-c', '"transport select swd"',
-			'-f', `"target/${debugConfig.openocdTarget}"`,
-			'-c', '"bindto 0.0.0.0"',
-			'-c', '"init"',
-			'-c', '"CDRTOSConfigure chibios"',
-			'-s', `"${openocdScriptPath}"`
+			'-c', `gdb port ${gdbPort}`,
+			'-f', openOCDHelperPath,
+			'-f', 'interface/stlink.cfg',
+			'-c', 'transport select swd',
+			'-f', `target/${debugConfig.openocdTarget}`,
+			'-c', 'bindto 0.0.0.0',
+			'-c', 'init',
+			'-c', 'CDRTOSConfigure chibios',
+			'-s', openocdScriptPath
 		];
 
 		APLaunchConfigurationProvider.log.log(`Starting OpenOCD for debugging with args: ${openOCDArgs.join(' ')}`);
@@ -1529,7 +1528,7 @@ except OSError as e:
 
 		// Add RTOS plugin if available and approved
 		if (rtosPluginEnabled && rtosPluginPath) {
-			jlinkArgs.push('-rtos', `"${rtosPluginPath}"`);
+			jlinkArgs.push('-rtos', rtosPluginPath);
 			APLaunchConfigurationProvider.log.log(`Configuring RTOS plugin: ${rtosPluginPath}`);
 		}
 

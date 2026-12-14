@@ -51,6 +51,14 @@ export class ProgramUtils {
 	private static isWSLCache: boolean | undefined;
 	public static pythonEnv: PythonEnv | undefined;
 
+	public static quotePosixShellArgument(value: string): string {
+		// Native Windows terminals may use a different shell; leave their commands unchanged.
+		if (process.platform === 'win32' || /^[a-zA-Z0-9_@%+=:,./-]+$/.test(value)) {
+			return value;
+		}
+		return `'${value.replace(/'/g, '\'\\\'\'')}'`;
+	}
+
 	// find the tool path for the tool using the registry
 	private static async findToolPath(toolInfo: apToolsConfig.ToolInfo): Promise<string | undefined> {
 
@@ -219,10 +227,10 @@ export class ProgramUtils {
 					// we look for the activate script in both places
 					if (fs.existsSync(path.join(venvPath, 'bin', 'activate'))) {
 						ProgramUtils.log.log(`Found virtual environment activation script: ${path.join(venvPath, 'bin', 'activate')}`);
-						return `. ${path.join(venvPath, 'bin', 'activate')}`;
+						return `. ${ProgramUtils.quotePosixShellArgument(path.join(venvPath, 'bin', 'activate'))}`;
 					} else if (fs.existsSync(path.join(path.dirname(venvPath), 'activate'))) {
 						ProgramUtils.log.log(`Found virtual environment activation script: ${path.join(path.dirname(venvPath), 'activate')}`);
-						return `. ${path.join(path.dirname(venvPath), 'activate')}`;
+						return `. ${ProgramUtils.quotePosixShellArgument(path.join(path.dirname(venvPath), 'activate'))}`;
 					} else {
 						ProgramUtils.log.log(`Virtual environment activation script not found in ${venvPath}`);
 					}
@@ -383,7 +391,7 @@ export class ProgramUtils {
 				};
 			}
 
-			const pythonCmd = pythonInfo.command;
+			const pythonCmd = ProgramUtils.quotePosixShellArgument(pythonInfo.command);
 			// Use pip show to check if package is installed
 			const cmd = `${pythonCmd} -m pip show ${packageName}`;
 

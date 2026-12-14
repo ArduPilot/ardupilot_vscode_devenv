@@ -10,9 +10,12 @@ import { ProgramUtils } from '../../apProgramUtils';
 import * as apToolsConfig from '../../apToolsConfig';
 import { getApExtApi } from './common';
 import * as path from 'path';
+import { spawnSync } from 'child_process';
+import { PythonExtension } from '@vscode/python-extension';
 
 function createFakePythonScript(): string {
-	const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fakepython-'));
+	const prefix = process.platform === 'win32' ? 'fakepython-' : 'fake python\'s $test-';
+	const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 	const scriptPath = path.join(tmpDir, 'python');
 	const script = `#!/bin/sh
 pkg="$4"
@@ -213,6 +216,47 @@ suite('apProgramUtils Test Suite', () => {
 	});
 
 	suite('Python Package Management', () => {
+		test('should activate virtual environments with special characters in either reported path', async function() {
+			if (process.platform === 'win32') {
+				this.skip();
+			}
+			const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'venv activation test '));
+			const venv = path.join(tempDir, 'venv\'s $folder');
+			const bin = path.join(venv, 'bin');
+			const python = path.join(bin, 'python');
+			fs.mkdirSync(bin, { recursive: true });
+			fs.writeFileSync(path.join(bin, 'activate'), 'export AP_ACTIVATED=yes\n');
+			let reportedPath = venv;
+			const api = await PythonExtension.api();
+			sandbox.stub(PythonExtension, 'api').resolves({
+				...api,
+				environments: {
+					...api.environments,
+					getActiveEnvironmentPath: () => ({ id: 'test', path: reportedPath }),
+					resolveEnvironment: async () => ({
+						id: 'test',
+						path: reportedPath,
+						executable: { uri: vscode.Uri.file(python), bitness: '64-bit', sysPrefix: venv },
+						environment: { type: 'VirtualEnvironment', name: 'test', folderUri: vscode.Uri.file(reportedPath), workspaceFolder: undefined },
+						version: undefined,
+						tools: []
+					})
+				}
+			});
+			try {
+				for (const location of [venv, python]) {
+					reportedPath = location;
+					const command = await ProgramUtils.getPythonActivateCommand();
+					assert.ok(command);
+					const result = spawnSync('/bin/sh', ['-c', `${command} && printf '%s' "$AP_ACTIVATED"`], { encoding: 'utf8' });
+					assert.strictEqual(result.status, 0, result.stderr);
+					assert.strictEqual(result.stdout, 'yes');
+				}
+			} finally {
+				fs.rmSync(tempDir, { recursive: true, force: true });
+			}
+		});
+
 		test('should detect installed Python package', async () => {
 			sandbox.stub(ProgramUtils, 'findProgram').resolves({
 				available: true,
