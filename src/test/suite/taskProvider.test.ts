@@ -6,6 +6,7 @@ import * as path from 'path';
 import * as os from 'os';
 import * as fs from 'fs';
 import * as sinon from 'sinon';
+import { spawnSync } from 'child_process';
 import { APTaskProvider, ArdupilotTaskDefinition, getFeaturesList } from '../../taskProvider';
 import { APExtensionContext } from '../../extension';
 import { getApExtApi } from './common';
@@ -653,29 +654,47 @@ suite('APTaskProvider Test Suite', () => {
 			assert.ok(commands.buildCommand.includes('waf'));
 		});
 
-		test('should properly escape and format command strings', async () => {
-			// Mock ProgramUtils.findProgram to return predictable python3 path
+		test('should execute build and clean commands with special characters in paths', async function() {
+			if (process.platform === 'win32') {
+				this.skip();
+			}
+
+			const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ardupilot shell test '));
+			const workspace = path.join(tempDir, 'workspace\'s $folder');
+			const python = path.join(tempDir, 'python\'s $folder', 'python');
+			fs.mkdirSync(workspace);
+			fs.mkdirSync(path.dirname(python));
+			fs.writeFileSync(python, '#!/bin/sh\nprintf "%s\\n" "$@"\n', { mode: 0o755 });
+
 			const { ProgramUtils } = await import('../../apProgramUtils');
-			const findProgramStub = sandbox.stub(ProgramUtils, 'findProgram');
-			findProgramStub.withArgs(apToolsConfig.TOOLS_REGISTRY.PYTHON).resolves({
-				available: true,
-				path: 'python3',
-				command: 'python3',
-				version: '3.9.7',
-				isCustomPath: false
-			});
+			sandbox.stub(ProgramUtils, 'PYTHON').resolves(python);
+			try {
+				const commands = await APTaskProvider.generateBuildCommands(
+					'board-with-dash', 'target_with_underscore',
+					'--option=value --another-option', '--build-flag', workspace
+				);
+				const result = spawnSync('/bin/sh', ['-c', commands.taskCommand], { encoding: 'utf8' });
+				assert.strictEqual(result.status, 0, result.stderr);
+				assert.deepStrictEqual(result.stdout.trimEnd().split('\n'), [
+					path.join(workspace, 'waf'), 'configure', '--board=board-with-dash',
+					'--option=value', '--another-option',
+					path.join(workspace, 'waf'), 'target_with_underscore', '--build-flag'
+				]);
 
-			const commands = await APTaskProvider.generateBuildCommands(
-				'board-with-dash',
-				'target_with_underscore',
-				'--option=value --another-option',
-				'--build-flag',
-				'/path/with/spaces'
-			);
-
-			assert.ok(commands);
-			assert.strictEqual(commands.configureCommand, 'python3 /path/with/spaces/waf configure --board=board-with-dash  --option=value --another-option');
-			assert.strictEqual(commands.buildCommand, 'python3 /path/with/spaces/waf target_with_underscore --build-flag');
+				sandbox.stub(vscode.workspace, 'workspaceFolders').value([{ uri: { fsPath: workspace } }]);
+				const createTask = sandbox.stub(APTaskProvider, 'createTask').resolves(undefined);
+				await taskProvider.provideTasks();
+				assert.strictEqual(createTask.callCount, 2);
+				for (const [index, action] of ['clean', 'distclean'].entries()) {
+					const command = createTask.getCall(index).args[0].customConfigureCommand;
+					assert.ok(command);
+					const clean = spawnSync('/bin/sh', ['-c', command], { encoding: 'utf8' });
+					assert.strictEqual(clean.status, 0, clean.stderr);
+					assert.deepStrictEqual(clean.stdout.trimEnd().split('\n'), [path.join(workspace, 'waf'), action]);
+				}
+			} finally {
+				fs.rmSync(tempDir, { recursive: true, force: true });
+			}
 		});
 	});
 

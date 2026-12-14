@@ -6,6 +6,8 @@ import * as sinon from 'sinon';
 import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
+import * as os from 'os';
+import { spawnSync } from 'child_process';
 import { APLaunchConfigurationProvider } from '../../apLaunch';
 import { ProgramUtils } from '../../apProgramUtils';
 import { targetToBin } from '../../apBuildConfig';
@@ -146,6 +148,32 @@ suite('apLaunch Test Suite', () => {
 	});
 
 	suite('Platform Detection and Debug Configuration', () => {
+		test('should pass debug server arguments without shell expansion', async function() {
+			if (process.platform === 'win32') {
+				this.skip();
+			}
+			const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'debug server test '));
+			const server = path.join(tempDir, 'server\'s $name');
+			fs.writeFileSync(server, '#!/bin/sh\nprintf "<%s>\\n" "$@"\nprintf "READY\\n"\n', { mode: 0o755 });
+			let output = '';
+			sandbox.stub(vscode.window, 'createTerminal').callsFake((options: any) => {
+				const pty: vscode.Pseudoterminal = options.pty;
+				pty.onDidWrite(text => { output += text; });
+				return createMockTerminal({ show: () => pty.open(undefined) });
+			});
+			try {
+				await (provider as any).startDebugServerTerminal('Test Server', server, [
+					'gdb port 3333', 'path with spaces', '$HOME', '\\\\wsl.localhost\\Ubuntu\\test'
+				], 'READY');
+				assert.ok(output.includes('<gdb port 3333>'));
+				assert.ok(output.includes('<path with spaces>'));
+				assert.ok(output.includes('<$HOME>'));
+				assert.ok(output.includes('<\\\\wsl.localhost\\Ubuntu\\test>'));
+			} finally {
+				fs.rmSync(tempDir, { recursive: true, force: true });
+			}
+		});
+
 		test('should configure LLDB debugging for macOS SITL', async function() {
 			if (process.platform !== 'darwin') {
 				this.skip();
@@ -251,6 +279,51 @@ suite('apLaunch Test Suite', () => {
 			assert.ok(result.miDebuggerServerAddress?.startsWith('localhost:'));
 			assert.ok(result.program?.includes('copter'));
 			assert.strictEqual(result.miDebuggerPath, '/usr/bin/gdb');
+		});
+
+		test('should preserve special characters in Linux SITL debug paths', async function() {
+			if (process.platform !== 'linux') {
+				this.skip();
+			}
+			const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sitl debug test '));
+			const workspace = path.join(tempDir, 'workspace\'s $folder');
+			const simVehicle = path.join(workspace, 'Tools', 'autotest', 'sim_vehicle.py');
+			const python = path.join(tempDir, 'python\'s $folder', 'python');
+			fs.mkdirSync(path.dirname(simVehicle), { recursive: true });
+			fs.mkdirSync(path.dirname(python));
+			fs.writeFileSync(path.join(path.dirname(simVehicle), 'run_in_terminal_window.sh'), 'TMUX_PREFIX');
+			fs.writeFileSync(python, '#!/bin/sh\nprintf "%s\\n" "$@"\n', { mode: 0o755 });
+
+			try {
+				sandbox.stub(vscode.workspace, 'workspaceFolders').value([{ uri: { fsPath: workspace } }]);
+				(ProgramUtils.PYTHON as sinon.SinonStub).resolves(python);
+				const { TOOLS_REGISTRY } = await import('../../apToolsConfig');
+				const findProgram = sandbox.stub(ProgramUtils, 'findProgram');
+				findProgram.withArgs(TOOLS_REGISTRY.TMUX).resolves({ available: true, path: '/usr/bin/tmux', isCustomPath: false });
+				findProgram.withArgs(TOOLS_REGISTRY.GDB).resolves({ available: true, path: '/usr/bin/gdb', isCustomPath: false });
+				sandbox.stub(provider as any, 'findArduPilotProcessByBinary').returns([]);
+
+				const result = await provider.resolveDebugConfiguration(workspaceFolder, {
+					type: 'apLaunch', request: 'launch', name: 'SITL', target: 'sitl-copter',
+					isSITL: true, simVehicleCommand: '--map --console'
+				});
+				assert.ok(result);
+				const commands = mockTerminalMonitor.runCommand.getCalls().map(call => call.args[0] as string);
+				const cdCommand = commands.find(command => command.startsWith('cd '));
+				const simCommand = commands.find(command => command.includes('TMUX_PREFIX='));
+				assert.ok(cdCommand);
+				assert.ok(simCommand);
+				const cd = spawnSync('/bin/sh', ['-c', `${cdCommand} && pwd -P`], { encoding: 'utf8' });
+				assert.strictEqual(cd.status, 0, cd.stderr);
+				assert.strictEqual(cd.stdout.trim(), workspace);
+				const run = spawnSync('/bin/sh', ['-c', simCommand], { encoding: 'utf8' });
+				assert.strictEqual(run.status, 0, run.stderr);
+				assert.deepStrictEqual(run.stdout.trimEnd().split('\n'), [
+					simVehicle, '--no-rebuild', '-v', 'ArduCopter', '--map', '--console'
+				]);
+			} finally {
+				fs.rmSync(tempDir, { recursive: true, force: true });
+			}
 		});
 	});
 

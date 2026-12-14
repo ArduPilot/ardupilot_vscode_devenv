@@ -632,10 +632,10 @@ export class apActionItem extends vscode.TreeItem {
 			: 'ArduPilot Run SITL';
 		const sitlMonitor = new apTerminalMonitor(terminalName);
 		await sitlMonitor.createTerminal({ env: terminalEnv });
-		await sitlMonitor.runCommand(`cd ${workspaceRoot}`, { nonblocking: true });
+		await sitlMonitor.runCommand(`cd ${ProgramUtils.quotePosixShellArgument(workspaceRoot)}`, { nonblocking: true });
 		const pythonPath = await ProgramUtils.PYTHON();
 
-		let simVehicleCommand = `${pythonPath} ${simVehiclePath} --no-rebuild -v ${vehicleType} ${additionalArgs} ${config.simVehicleCommand || ''} ${extraOptions}`;
+		let simVehicleCommand = `${ProgramUtils.quotePosixShellArgument(pythonPath)} ${ProgramUtils.quotePosixShellArgument(simVehiclePath)} --no-rebuild -v ${vehicleType} ${additionalArgs} ${config.simVehicleCommand || ''} ${extraOptions}`;
 		if (os.platform() === 'darwin') {
 			simVehicleCommand = `DISPLAY=1 ${simVehicleCommand}`;
 		}

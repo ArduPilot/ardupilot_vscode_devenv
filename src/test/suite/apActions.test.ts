@@ -3,11 +3,15 @@ import * as assert from 'assert';
 import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
+import * as os from 'os';
 import * as sinon from 'sinon';
+import { spawnSync } from 'child_process';
 import { apActionItem, apActionsProvider, setActiveConfiguration, activeConfiguration, activeLaunchConfig } from '../../apActions';
-import { ArdupilotTaskDefinition } from '../../taskProvider';
+import { APTaskProvider, ArdupilotTaskDefinition } from '../../taskProvider';
+import { ProgramUtils } from '../../apProgramUtils';
+import { apTerminalMonitor } from '../../apTerminalMonitor';
 import { APExtensionContext } from '../../extension';
-import { getApExtApi } from './common';
+import { getApExtApi, waitForCondition } from './common';
 
 suite('apActions Test Suite', () => {
 	let workspaceFolder: vscode.WorkspaceFolder | undefined;
@@ -593,6 +597,45 @@ suite('apActions Test Suite', () => {
 				actionItem.performAction();
 				// If we reach here without error, the test passes
 				assert.ok(true);
+			});
+
+			test('should pass workspace and Python paths intact when running SITL', async function() {
+				if (process.platform === 'win32') {
+					this.skip();
+				}
+				const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sitl shell test '));
+				const workspace = path.join(tempDir, 'workspace\'s $folder');
+				const simVehicle = path.join(workspace, 'Tools', 'autotest', 'sim_vehicle.py');
+				const python = path.join(tempDir, 'python\'s $folder', 'python');
+				fs.mkdirSync(path.dirname(simVehicle), { recursive: true });
+				fs.mkdirSync(path.dirname(python));
+				fs.writeFileSync(simVehicle, '');
+				fs.writeFileSync(python, '#!/bin/sh\nprintf "%s\\n" "$@"\n', { mode: 0o755 });
+
+				try {
+					sandbox.stub(vscode.workspace, 'workspaceFolders').value([{ uri: { fsPath: workspace } }]);
+					sandbox.stub(vscode.window, 'showInputBox').resolves('--speedup 2');
+					sandbox.stub(APTaskProvider, 'prepareEnvironmentVariables').resolves({});
+					sandbox.stub(ProgramUtils, 'PYTHON').resolves(python);
+					sandbox.stub(apTerminalMonitor.prototype, 'createTerminal').resolves();
+					sandbox.stub(apTerminalMonitor.prototype, 'show');
+					const runCommand = sandbox.stub(apTerminalMonitor.prototype, 'runCommand').resolves({ exitCode: 0, output: '' });
+
+					const action = new apActionItem(actionsProvider, 'Run SITL', vscode.TreeItemCollapsibleState.None, 'run');
+					action.performAction();
+					await waitForCondition(() => runCommand.callCount === 2, 'SITL commands');
+
+					const cd = spawnSync('/bin/sh', ['-c', `${runCommand.firstCall.args[0]} && pwd -P`], { encoding: 'utf8' });
+					assert.strictEqual(cd.status, 0, cd.stderr);
+					assert.strictEqual(cd.stdout.trim(), workspace);
+					const run = spawnSync('/bin/sh', ['-c', runCommand.secondCall.args[0]], { encoding: 'utf8' });
+					assert.strictEqual(run.status, 0, run.stderr);
+					assert.deepStrictEqual(run.stdout.trimEnd().split('\n'), [
+						simVehicle, '--no-rebuild', '-v', 'ArduCopter', '--map', '--console', '--speedup', '2'
+					]);
+				} finally {
+					fs.rmSync(tempDir, { recursive: true, force: true });
+				}
 			});
 		});
 

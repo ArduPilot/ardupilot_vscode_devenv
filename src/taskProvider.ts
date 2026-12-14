@@ -351,15 +351,17 @@ export class APTaskProvider implements vscode.TaskProvider {
 		}
 
 		const waffile = path.join(workspaceRoot, 'waf');
+		const python = ProgramUtils.quotePosixShellArgument(await ProgramUtils.PYTHON());
+		const waf = ProgramUtils.quotePosixShellArgument(waffile);
 
 		// Generate configure command with optional --python argument
-		const configureCommand = `${await ProgramUtils.PYTHON()} ${waffile} configure --board=${board} ${configureOptions ? ' ' + configureOptions : ''}`;
+		const configureCommand = `${python} ${waf} configure --board=${board} ${configureOptions ? ' ' + configureOptions : ''}`;
 
 		// Generate build command
-		const buildCommand = `${await ProgramUtils.PYTHON()} ${waffile} ${target}${buildOptions ? ' ' + buildOptions : ''}`;
+		const buildCommand = `${python} ${waf} ${target}${buildOptions ? ' ' + buildOptions : ''}`;
 
 		// Generate task command without changing directories; execution CWD will be set by the runner
-		const taskCommand = `${configureCommand} && ${await ProgramUtils.PYTHON()} ${waffile} ${target}${buildOptions ? ' ' + buildOptions : ''}`;
+		const taskCommand = `${configureCommand} && ${buildCommand}`;
 
 		return {
 			configureCommand,
@@ -452,8 +454,8 @@ export class APTaskProvider implements vscode.TaskProvider {
 				return [];
 			}
 
-			const waffile = path.join(workspaceRoot.uri.fsPath, 'waf');
-			const pythonPath = await ProgramUtils.PYTHON();
+			const waffile = ProgramUtils.quotePosixShellArgument(path.join(workspaceRoot.uri.fsPath, 'waf'));
+			const pythonPath = ProgramUtils.quotePosixShellArgument(await ProgramUtils.PYTHON());
 
 			const definitions: ArdupilotTaskDefinition[] = [
 				{
