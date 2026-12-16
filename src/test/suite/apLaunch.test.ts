@@ -590,6 +590,17 @@ suite('apLaunch Test Suite', () => {
 	});
 
 	suite('Session Cleanup', () => {
+		test('should match running sim_vehicle.py when the launched path was quoted', () => {
+			const args = '--no-rebuild -v ArduCopter --map --console';
+			const running = `/usr/bin/python3 /home/me/my ardupilot/Tools/autotest/sim_vehicle.py ${args}`;
+			const launchedQuoted = `/usr/bin/python3 '/home/me/my ardupilot/Tools/autotest/sim_vehicle.py' ${args}`;
+			const launchedUnquoted = `/usr/bin/python3 /home/me/ardupilot/Tools/autotest/sim_vehicle.py ${args}`;
+
+			assert.strictEqual((provider as any).isCommandMatch(running, launchedQuoted), true);
+			assert.strictEqual((provider as any).isCommandMatch(running, launchedUnquoted), true);
+			assert.strictEqual((provider as any).isCommandMatch(running, launchedQuoted.replace('ArduCopter', 'ArduPlane')), false);
+		});
+
 		test('should clean up tmux session when debug session terminates', async () => {
 			const mockCleanupTerminal = createMockTerminal();
 			// Create a mock apTerminalMonitor with the sendInterruptSignal method
