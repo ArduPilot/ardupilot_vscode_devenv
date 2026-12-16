@@ -627,7 +627,7 @@ suite('apActions Test Suite', () => {
 
 					const cd = spawnSync('/bin/sh', ['-c', `${runCommand.firstCall.args[0]} && pwd -P`], { encoding: 'utf8' });
 					assert.strictEqual(cd.status, 0, cd.stderr);
-					assert.strictEqual(cd.stdout.trim(), workspace);
+					assert.strictEqual(cd.stdout.trim(), fs.realpathSync(workspace));
 					const run = spawnSync('/bin/sh', ['-c', runCommand.secondCall.args[0]], { encoding: 'utf8' });
 					assert.strictEqual(run.status, 0, run.stderr);
 					assert.deepStrictEqual(run.stdout.trimEnd().split('\n'), [
