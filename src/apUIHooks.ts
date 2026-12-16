@@ -119,7 +119,7 @@ export class UIHooks {
 		const pythonPath = (await ProgramUtils.findProgram(TOOLS_REGISTRY.PYTHON)).path;
 		if (pythonPath) {
 			try {
-				await terminalMonitor.runCommand(`${pythonPath} ${workspaceRoot}/waf generate_tasklist`);
+				await terminalMonitor.runCommand(`${ProgramUtils.quotePosixShellArgument(pythonPath)} ${ProgramUtils.quotePosixShellArgument(path.join(workspaceRoot, 'waf'))} generate_tasklist`);
 				terminalMonitor.dispose().catch(error => {
 					UIHooks.log(`Error disposing terminal monitor: ${error}`);
 				});
