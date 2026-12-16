@@ -9,7 +9,7 @@ import * as os from 'os';
 import * as sinon from 'sinon';
 import { UIHooks } from '../../apUIHooks';
 import { APExtensionContext } from '../../extension';
-import { getApExtApi } from './common';
+import { getApExtApi, waitForCondition } from './common';
 import * as taskProvider from '../../taskProvider';
 import { ProgramUtils } from '../../apProgramUtils';
 import { apTerminalMonitor } from '../../apTerminalMonitor';
@@ -192,6 +192,26 @@ suite('apUIHooks Test Suite', () => {
 	});
 
 	suite('getTasksList Method', () => {
+		test('should quote Python and workspace paths when generating the tasks list', async function() {
+			if (process.platform === 'win32') {
+				this.skip();
+			}
+			(uiHooks as any).getTasksList.restore();
+			sandbox.stub(vscode.workspace, 'workspaceFolders').value([{ uri: { fsPath: '/tmp/my ardupilot' } }]);
+			(ProgramUtils.findProgram as sinon.SinonStub).resolves({
+				available: true,
+				path: '/tmp/my venv/bin/python',
+				isCustomPath: false
+			});
+			const runCommand = apTerminalMonitor.prototype.runCommand as sinon.SinonStub;
+			runCommand.resetHistory();
+
+			(uiHooks as any).getTasksList();
+			await waitForCondition(() => runCommand.called, 'generate_tasklist command');
+
+			assert.strictEqual(runCommand.firstCall.args[0], '\'/tmp/my venv/bin/python\' \'/tmp/my ardupilot/waf\' generate_tasklist');
+		});
+
 		test('should return undefined when no workspace folder', () => {
 			// Override the default stub for this specific test case
 			(uiHooks as any).getTasksList.restore();
