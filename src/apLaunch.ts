@@ -336,7 +336,8 @@ export class APLaunchConfigurationProvider implements vscode.DebugConfigurationP
 		const normalizedExpected = normalizeCmd(expectedCommand);
 
 		// Extract the arguments after sim_vehicle.py from both commands
-		const simVehiclePattern = /sim_vehicle\.py\s+(.+)$/;
+		// The launched command may have a quoted path; ps output has no quotes
+		const simVehiclePattern = /sim_vehicle\.py['"]?\s+(.+)$/;
 		const processMatch = normalizedProcess.match(simVehiclePattern);
 		const expectedMatch = normalizedExpected.match(simVehiclePattern);
 
