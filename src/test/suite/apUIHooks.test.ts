@@ -376,6 +376,40 @@ suite('apUIHooks Test Suite', () => {
 			await uiHooks.extractFeatures({ board: 'sitl', target: 'copter' });
 			assert.ok(mockWebview.postMessage.calledWith({ command: 'extractFeatures', features: mockFeatures }));
 		});
+
+		for (const nmOption of ['--nm', '-nm']) {
+			test(`should pass ${nmOption} when extract_features.py declares it`, async function() {
+				if (process.platform === 'win32') {
+					this.skip();
+				}
+				const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'extract-features-'));
+				const script = path.join(workspace, 'Tools', 'scripts', 'extract_features.py');
+				const binary = path.join(workspace, 'arducopter');
+				const python = path.join(workspace, 'python');
+				fs.mkdirSync(path.dirname(script), { recursive: true });
+				fs.writeFileSync(script, `parser.add_argument('${nmOption}', type=str, default="arm-none-eabi-nm")\n`);
+				fs.writeFileSync(binary, '');
+				fs.writeFileSync(python, '#!/bin/sh\nprintf "%s\\n" "$@"\n', { mode: 0o755 });
+
+				try {
+					(uiHooks as any).extractFeatures.restore();
+					sandbox.stub(vscode.workspace, 'workspaceFolders').value([{ uri: { fsPath: workspace } }]);
+					sandbox.stub(uiHooks as any, 'findBinaryFile').returns(binary);
+					sandbox.stub(ProgramUtils, 'PYTHON').resolves(python);
+					mockWebview.postMessage.resetHistory();
+
+					void uiHooks.extractFeatures({ board: 'sitl', target: 'copter' });
+					await waitForCondition(() => mockWebview.postMessage.called, 'extractFeatures response');
+
+					assert.deepStrictEqual(mockWebview.postMessage.firstCall.args[0], {
+						command: 'extractFeatures',
+						features: [script, nmOption, 'nm', binary]
+					});
+				} finally {
+					fs.rmSync(workspace, { recursive: true, force: true });
+				}
+			});
+		}
 	});
 
 	suite('findBinaryFile Method', () => {
