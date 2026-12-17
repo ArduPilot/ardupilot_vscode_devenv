@@ -23,7 +23,7 @@ import { ProgramUtils } from './apProgramUtils';
 import { TOOLS_REGISTRY } from './apToolsConfig';
 import { isVehicleTarget } from './apCommonUtils';
 import { setCleanTask, setDistCleanTask } from './apActions';
-import { analyzeBuildOutputLine } from './lib/buildProgressParser';
+import { parseProgressLine } from './lib/buildProgressParser';
 
 /**
  * Custom execution class for ArduPilot build tasks
@@ -60,8 +60,6 @@ export class APBuildPseudoterminal implements vscode.Pseudoterminal {
 	private reportProgress: ((message: string, percent?: number) => void) | null = null;
 	private lastReportedPercent = 0;
 	private focusActionShown = false;
-	private successDetected = false;
-	private failureDetected = false;
 	private statusBarItem: vscode.StatusBarItem | null = null;
 	private focusCommandDisposable: vscode.Disposable | null = null;
 	private focusCommandId: string | null = null;
@@ -79,19 +77,7 @@ export class APBuildPseudoterminal implements vscode.Pseudoterminal {
 			APBuildPseudoterminal.log.log('Received Ctrl+C, terminating build process');
 			this.writeEmitter.fire('\r\n^C\r\n');
 
-			if (this.childProcess && !this.childProcess.killed) {
-				// Send SIGINT to the child process
-				this.childProcess.kill('SIGINT');
-
-				// Give it a moment to handle the signal gracefully
-				setTimeout(() => {
-					if (this.childProcess && !this.childProcess.killed) {
-						// If still running, force kill with SIGTERM
-						APBuildPseudoterminal.log.log('Force killing build process with SIGTERM');
-						this.childProcess.kill('SIGTERM');
-					}
-				}, 2000);
-			}
+			this.stopBuild();
 
 			// Mark as finished and close with exit code 130 (standard for SIGINT)
 			if (!this.commandFinished) {
@@ -146,7 +132,7 @@ export class APBuildPseudoterminal implements vscode.Pseudoterminal {
 			// Cancel stops the build
 			token.onCancellationRequested(() => {
 				// Stop the build and close the pseudo terminal with non-zero exit
-				this.cancelBuildFromNotification();
+				this.stopBuild();
 				if (!this.commandFinished) {
 					this.handleBuildCompletion({ exitCode: 130 });
 				}
@@ -206,15 +192,22 @@ export class APBuildPseudoterminal implements vscode.Pseudoterminal {
 		this.statusBarItem.show();
 	}
 
-	private cancelBuildFromNotification(): void {
-		if (this.childProcess && !this.childProcess.killed) {
-			this.childProcess.kill('SIGINT');
-			setTimeout(() => {
-				if (this.childProcess && !this.childProcess.killed) {
-					this.childProcess.kill('SIGTERM');
-				}
-			}, 2000);
+	private signalBuild(signal: NodeJS.Signals): void {
+		const child = this.childProcess;
+		if (!child?.pid || child.exitCode !== null || child.signalCode !== null) {
+			return;
 		}
+		try {
+			// The build runs below a shell, so signal the whole process group
+			process.kill(-child.pid, signal);
+		} catch (error) {
+			APBuildPseudoterminal.log.log(`Failed to send ${signal} to build: ${error}`);
+		}
+	}
+
+	private stopBuild(): void {
+		this.signalBuild('SIGINT');
+		setTimeout(() => this.signalBuild('SIGTERM'), 2000);
 	}
 
 	private finalizeProgress(success: boolean): void {
@@ -244,19 +237,10 @@ export class APBuildPseudoterminal implements vscode.Pseudoterminal {
 	}
 
 	private updateProgressFromLine(line: string): void {
-		const res = analyzeBuildOutputLine(line);
-		if (res.progress) {
-			const message = `[${res.progress.currentStep}/${res.progress.totalSteps}] ${res.progress.stepText ?? ''}`;
+		const progress = parseProgressLine(line);
+		if (progress && !this.commandFinished) {
 			this.startProgressNotification();
-			this.reportProgress?.(message, res.progress.percentComplete);
-		}
-		if (res.isSuccess) {
-			this.successDetected = true;
-			this.finalizeProgress(true);
-		}
-		if (res.isFailure) {
-			this.failureDetected = true;
-			this.finalizeProgress(false);
+			this.reportProgress?.(`[${progress.currentStep}/${progress.totalSteps}] ${progress.stepText ?? ''}`, progress.percentComplete);
 		}
 	}
 
@@ -276,13 +260,11 @@ export class APBuildPseudoterminal implements vscode.Pseudoterminal {
 		APBuildPseudoterminal.log.log(`Closing pseudoterminal for task: ${this.definition.configName}`);
 
 		// Clean up child process if still running
-		if (this.childProcess && !this.childProcess.killed) {
-			APBuildPseudoterminal.log.log('Terminating child process');
-			this.childProcess.kill('SIGTERM');
-		}
+		this.signalBuild('SIGTERM');
 
 		// Mark as finished to prevent duplicate handling
 		this.commandFinished = true;
+		this.finalizeProgress(false);
 
 		this.writeEmitter.fire('Build task completed.\r\n');
 		this.closeEmitter.fire(0);
@@ -306,10 +288,7 @@ export class APBuildPseudoterminal implements vscode.Pseudoterminal {
 		apLog.channel.appendLine(`[BUILD] Status: ${buildStatus}`);
 		apLog.channel.appendLine('[BUILD] ===================================');
 
-		// Finalize progress if still active
-		if (this.progressStarted && !this.successDetected && !this.failureDetected) {
-			this.finalizeProgress(exitCode === 0);
-		}
+		this.finalizeProgress(exitCode === 0);
 
 		// Close the pseudoterminal with the exit code
 		this.closeEmitter.fire(exitCode);
@@ -381,8 +360,8 @@ export class APBuildPseudoterminal implements vscode.Pseudoterminal {
 				env: terminalEnv,
 				shell: true,
 				stdio: ['pipe', 'pipe', 'pipe'],
-				// Enable proper terminal behavior
-				detached: false
+				// Own process group, so that stopping the build reaches every process in it
+				detached: true
 			});
 		} catch (error) {
 			const errorMsg = `Failed to start build: ${error instanceof Error ? error.message : String(error)}`;

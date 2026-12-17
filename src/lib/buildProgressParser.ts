@@ -21,15 +21,7 @@ export interface BuildProgress {
 	stepText?: string;
 }
 
-export interface BuildScanResult {
-	progress?: BuildProgress;
-	isSuccess?: boolean;
-	isFailure?: boolean;
-}
-
 const BRACKET_PROGRESS = /^\[\s*(\d+)\/(\d+)\]\s+(.+)$/;
-const SUCCESS_RE = /finished successfully/i;
-const FAILURE_RE = /build failed/i;
 
 export function parseProgressLine(line: string): BuildProgress | undefined {
 	const match = BRACKET_PROGRESS.exec(line.trim());
@@ -58,21 +50,3 @@ export function truncateStepText(text: string, maxLength: number = 80): string {
 	}
 	return text.slice(0, maxLength - 3) + '...';
 }
-
-export function scanForCompletion(textChunk: string): { success: boolean; failure: boolean } {
-	return {
-		success: SUCCESS_RE.test(textChunk),
-		failure: FAILURE_RE.test(textChunk)
-	};
-}
-
-export function analyzeBuildOutputLine(line: string): BuildScanResult {
-	const progress = parseProgressLine(line);
-	const { success, failure } = scanForCompletion(line);
-	return {
-		progress,
-		isSuccess: success,
-		isFailure: failure
-	};
-}
-
