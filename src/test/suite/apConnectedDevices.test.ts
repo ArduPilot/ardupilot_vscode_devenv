@@ -63,6 +63,28 @@ suite('apConnectedDevices Test Suite', () => {
 			newProvider.dispose();
 		});
 
+		test('should keep one polling loop when reactivated during a device scan', async () => {
+			const clock = sandbox.useFakeTimers();
+			const newProvider = new apConnectedDevices();
+			const finishScan: Array<() => void> = [];
+			const scan = sandbox.stub(newProvider as any, 'getConnectedDevices').callsFake(
+				() => new Promise(resolve => finishScan.push(() => resolve([])))
+			);
+
+			newProvider.setActive(true);
+			await clock.tickAsync(1000);
+			assert.strictEqual(scan.callCount, 1);
+
+			// Hide and reopen the view while the first scan is still running
+			newProvider.setActive(false);
+			newProvider.setActive(true);
+			finishScan[0]();
+			await clock.tickAsync(1000);
+
+			assert.strictEqual(scan.callCount, 2, 'only one loop should be polling');
+			newProvider.dispose();
+		});
+
 		test('should start auto-refresh timer when activated', () => {
 			const newProvider = new apConnectedDevices();
 			// Avoid actually enumerating devices during the test.
@@ -452,10 +474,12 @@ suite('apConnectedDevices Test Suite', () => {
 
 	suite('Disposal', () => {
 		test('should clear refresh timer on dispose', () => {
-			const clearIntervalSpy = sandbox.spy(global, 'clearInterval');
+			provider.setActive(true);
+			const refreshTimer = (provider as any).refreshTimer;
+			const clearTimeoutSpy = sandbox.spy(global, 'clearTimeout');
 
 			provider.dispose();
-			assert.ok(clearIntervalSpy.called);
+			assert.ok(clearTimeoutSpy.calledWith(refreshTimer));
 		});
 
 		test('should handle dispose when timer is undefined', () => {
