@@ -555,6 +555,13 @@ suite('apToolsConfig Test Suite', () => {
 	});
 
 	suite('Registry Architecture', () => {
+		test('should run Windows pip through python.exe', () => {
+			const { checks, fix_issue } = apToolsConfig.ENV_CHECK_REGISTRY.PYSERIAL_WIN_INSTALLED;
+
+			assert.strictEqual(checks.wsl, 'python.exe -m pip show pyserial');
+			assert.strictEqual(fix_issue.wsl.command, 'python.exe -m pip install pyserial');
+		});
+
 		test('should have consistent TOOLS_REGISTRY structure', () => {
 			// Verify each tool has required properties
 			for (const [toolKey, toolInfo] of Object.entries(apToolsConfig.TOOLS_REGISTRY)) {
