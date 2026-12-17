@@ -204,9 +204,11 @@ export class UIHooks {
 				});
 				return;
 			}
+			// ArduPilot 4.6 and earlier declare this option as '-nm', later versions as '--nm'
+			const nmOption = /['"]-nm['"]/.test(fs.readFileSync(extractFeaturesScript, 'utf8')) ? '-nm' : '--nm';
 			const result = cp.spawnSync(
 				`${await ProgramUtils.PYTHON()}`,
-				[extractFeaturesScript, '--nm', nm, binaryFile],
+				[extractFeaturesScript, nmOption, nm, binaryFile],
 				{ timeout: 60000, killSignal: 'SIGKILL' }
 			);
 			if (result.error) {
