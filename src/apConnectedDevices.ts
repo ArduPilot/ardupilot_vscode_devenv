@@ -219,6 +219,8 @@ export class apConnectedDevices implements vscode.TreeDataProvider<ConnectedDevi
 	}
 
 	private startAutoRefresh(): void {
+		// A scan still running from before the view was hidden also reschedules itself
+		this.stopAutoRefresh();
 		this.refreshTimer = setTimeout(() => {
 			const previousDevicePaths = new Set(apConnectedDevices.connectedDevicesList.keys());
 			// get children and see if there's been a new device added or removed
