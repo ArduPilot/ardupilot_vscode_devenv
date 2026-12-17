@@ -484,10 +484,10 @@ export const ENV_CHECK_REGISTRY = {
 		description: 'Install PySerial for Windows',
 		required: true,
 		checks: {
-			wsl: 'pip.exe show pyserial'
+			wsl: 'python.exe -m pip show pyserial'
 		},
 		fix_issue: {
-			wsl: { type: 'command', command: 'pip.exe install pyserial' }
+			wsl: { type: 'command', command: 'python.exe -m pip install pyserial' }
 		}
 	}
 } as const;
