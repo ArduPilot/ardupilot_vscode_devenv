@@ -483,11 +483,12 @@ export const ENV_CHECK_REGISTRY = {
 		name: 'PySerial (Windows)',
 		description: 'Install PySerial for Windows',
 		required: true,
+		// python -m searches the current directory first, so run outside the workspace
 		checks: {
-			wsl: 'pip.exe show pyserial'
+			wsl: 'cd / && python.exe -m pip show pyserial'
 		},
 		fix_issue: {
-			wsl: { type: 'command', command: 'pip.exe install pyserial' }
+			wsl: { type: 'command', command: 'cd / && python.exe -m pip install pyserial' }
 		}
 	}
 } as const;
