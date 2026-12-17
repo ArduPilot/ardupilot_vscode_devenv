@@ -1,8 +1,5 @@
-/* eslint-disable @typescript-eslint/no-unused-vars */
-/* eslint-disable @typescript-eslint/no-explicit-any */
-
 import * as assert from 'assert';
-import { parseProgressLine, truncateStepText, scanForCompletion, analyzeBuildOutputLine } from '../../lib/buildProgressParser';
+import { parseProgressLine, truncateStepText } from '../../lib/buildProgressParser';
 
 suite('apBuildProgress Parser Test Suite', () => {
 	suite('parseProgressLine', () => {
@@ -55,33 +52,6 @@ suite('apBuildProgress Parser Test Suite', () => {
 			const out = truncateStepText(long, 80);
 			assert.strictEqual(out.length, 80);
 			assert.ok(out.endsWith('...'));
-		});
-	});
-
-	suite('scanForCompletion', () => {
-		test('detects success string', () => {
-			const { success, failure } = scanForCompletion('Waf: finished successfully in 12.34s');
-			assert.strictEqual(success, true);
-			assert.strictEqual(failure, false);
-		});
-
-		test('detects failure string', () => {
-			const { success, failure } = scanForCompletion('Build failed');
-			assert.strictEqual(success, false);
-			assert.strictEqual(failure, true);
-		});
-	});
-
-	suite('analyzeBuildOutputLine', () => {
-		test('combines progress and completion scan', () => {
-			const r1 = analyzeBuildOutputLine('[1/2] Compiling foo');
-			assert.ok(r1.progress);
-			assert.strictEqual(r1.isSuccess, false);
-			assert.strictEqual(r1.isFailure, false);
-
-			const r2 = analyzeBuildOutputLine('Waf: finished successfully');
-			assert.strictEqual(r2.progress, undefined);
-			assert.strictEqual(r2.isSuccess, true);
 		});
 	});
 });

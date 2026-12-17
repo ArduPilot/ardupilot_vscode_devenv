@@ -49,7 +49,7 @@ class APCustomExecution extends vscode.CustomExecution {
  * Pseudoterminal implementation for ArduPilot build tasks
  * Uses direct child_process.spawn with pseudoterminal-like behavior
  */
-class APBuildPseudoterminal implements vscode.Pseudoterminal {
+export class APBuildPseudoterminal implements vscode.Pseudoterminal {
 	private writeEmitter = new vscode.EventEmitter<string>();
 	private closeEmitter = new vscode.EventEmitter<number>();
 	private static log = new apLog('APBuildPseudoterminal');
