@@ -8,39 +8,6 @@ import * as os from 'os';
 
 const execAsync = promisify(exec);
 
-async function cleanupTempDirectory(tempDir: string, ardupilotDir: string): Promise<void> {
-	console.log(`Cleaning up temporary directory except ArduPilot: ${tempDir}`);
-
-	if (!fs.existsSync(tempDir)) {
-		return;
-	}
-
-	try {
-		// Get all items in temp directory
-		const items = fs.readdirSync(tempDir);
-
-		for (const item of items) {
-			const itemPath = path.join(tempDir, item);
-			const ardupilotDirName = path.basename(ardupilotDir);
-
-			// Skip the ArduPilot directory
-			if (item === ardupilotDirName) {
-				continue;
-			}
-
-			// Remove everything else
-			console.log(`Removing: ${itemPath}`);
-			if (fs.statSync(itemPath).isDirectory()) {
-				fs.rmSync(itemPath, { recursive: true, force: true });
-			} else {
-				fs.unlinkSync(itemPath);
-			}
-		}
-	} catch (error) {
-		console.warn(`Failed to clean up temp directory: ${error}`);
-	}
-}
-
 async function installExtension(vscodeExecutablePath: string, extensionId: string): Promise<void> {
 	console.log(`Installing extension: ${extensionId}`);
 	const maxRetries = 2;
@@ -148,19 +115,9 @@ async function main() {
 			}
 			console.log(`Running test file: ${testFile}`);
 
-			// Create fresh temporary directory for each test suite
-			const tempDir = path.join(os.tmpdir(), `ardupilot-tests-${currentTestSuiteName}-${Date.now()}`);
-
-			// Clean up any existing temp directory
-			if (fs.existsSync(tempDir)) {
-				fs.rmSync(tempDir, { recursive: true, force: true });
-			}
-			fs.mkdirSync(tempDir, { recursive: true });
-
+			// Keep the path to VS Code's IPC socket short enough for macOS.
+			const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-'));
 			console.log(`Using temporary user directory: ${tempDir}`);
-
-			// Clean up temp directory except ArduPilot before running tests
-			await cleanupTempDirectory(tempDir, workspacePath);
 
 			// Set the TEST_SUITE environment variable to filter tests
 			process.env.TEST_SUITE = currentTestSuiteName;

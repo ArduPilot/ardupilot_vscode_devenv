@@ -389,6 +389,7 @@ For issues, feature requests, or contributions:
 - [GitHub Issues](https://github.com/ardupilot/ardupilot_vscode_devenv/issues)
 - [GitHub Pull Requests](https://github.com/ardupilot/ardupilot_vscode_devenv/pulls)
 
+Running the extension tests requires Node.js 22 or later.
 
 ## Release Notes
 

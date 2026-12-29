@@ -383,11 +383,11 @@
     "@typescript-eslint/eslint-plugin": "^8.26.1",
     "@typescript-eslint/parser": "^8.26.1",
     "@vscode/test-cli": "^0.0.10",
-    "@vscode/test-electron": "^2.5.2",
+    "@vscode/test-electron": "^3.1.0",
     "eslint": "^8.38.0",
     "husky": "^9.1.7",
     "sinon": "^20.0.0",
-    "typescript": "^4.0.2"
+    "typescript": "~5.8.3"
   },
   "dependencies": {
     "@vscode-elements/elements": "^1.7.1",
