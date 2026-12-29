@@ -30,6 +30,16 @@ suite('apEnvironmentValidator Test Suite', () => {
 		}
 	});
 
+	function stubOtherChecks() {
+		// Validation waits for these checks too. Avoid running shell commands on the test host.
+		const unavailable = { available: false, isCustomPath: false };
+		sandbox.stub(ValidateEnvironmentPanel.prototype as any, '_checkCCache').resolves(unavailable);
+		sandbox.stub(ValidateEnvironmentPanel.prototype as any, '_runEnvironmentCheck').returns(unavailable);
+		sandbox.stub(ProgramUtils, 'isVSCodeExtensionInstalled').resolves({ installed: false });
+		sandbox.stub(ProgramUtils, 'isWSL').returns(false);
+		sandbox.stub(ProgramUtils, 'checkAllPythonPackages').resolves([]);
+	}
+
 	suite('Core Functionality', () => {
 		test('should execute validation through VS Code command', async () => {
 			const createOrShowSpy = sandbox.spy(ValidateEnvironmentPanel, 'createOrShow');
@@ -112,8 +122,7 @@ suite('apEnvironmentValidator Test Suite', () => {
 				return Promise.resolve({ available: false, isCustomPath: false });
 			});
 
-			sandbox.stub(ProgramUtils, 'isWSL').returns(false);
-			sandbox.stub(ProgramUtils, 'checkAllPythonPackages').resolves([]);
+			stubOtherChecks();
 
 			// Clear any existing panels
 			if ((ValidateEnvironmentPanel as any).currentPanel) {
@@ -175,8 +184,7 @@ suite('apEnvironmentValidator Test Suite', () => {
 			const findProgramStub = sandbox.stub(ProgramUtils, 'findProgram');
 			findProgramStub.callsFake(() => Promise.resolve({ available: false, isCustomPath: false }));
 
-			sandbox.stub(ProgramUtils, 'isWSL').returns(false);
-			sandbox.stub(ProgramUtils, 'checkAllPythonPackages').resolves([]);
+			stubOtherChecks();
 
 			// Clear any existing panels
 			if ((ValidateEnvironmentPanel as any).currentPanel) {
@@ -213,7 +221,9 @@ suite('apEnvironmentValidator Test Suite', () => {
 				call.args[0] && call.args[0].command === 'validationResult'
 			);
 
-			assert.ok(validationResultCalls.length > 0, 'Validation result messages should be sent even with failures');
+			const python = validationResultCalls.find(call => call.args[0].tool === 'PYTHON');
+			assert.ok(python, 'Python validation result should be sent even with failures');
+			assert.strictEqual(python.args[0].available, false);
 		});
 	});
 
@@ -281,8 +291,7 @@ suite('apEnvironmentValidator Test Suite', () => {
 			// Default response for other tools
 			findProgramStub.callsFake(() => Promise.resolve({ available: false, isCustomPath: false }));
 
-			sandbox.stub(ProgramUtils, 'isWSL').returns(false);
-			sandbox.stub(ProgramUtils, 'checkAllPythonPackages').resolves([]);
+			stubOtherChecks();
 
 			// Set up ToolsConfig stub to return the custom path for Python
 			const getToolPathStub = sandbox.stub(apToolsConfig.ToolsConfig, 'getToolPath');
@@ -335,10 +344,9 @@ suite('apEnvironmentValidator Test Suite', () => {
 				call.args[0].tool === 'PYTHON'
 			);
 
-			if (pythonValidationCall) {
-				assert.strictEqual(pythonValidationCall.args[0].path, customPath);
-				assert.strictEqual(pythonValidationCall.args[0].isCustomPath, true);
-			}
+			assert.ok(pythonValidationCall, 'Python validation result should be sent');
+			assert.strictEqual(pythonValidationCall.args[0].path, customPath);
+			assert.strictEqual(pythonValidationCall.args[0].isCustomPath, true);
 		});
 	});
 
