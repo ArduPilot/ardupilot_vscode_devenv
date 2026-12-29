@@ -640,11 +640,16 @@ suite('apActions Test Suite', () => {
 		});
 
 		suite('Hardware Configuration Tests', () => {
-			setup(() => {
+			async function selectHardwareTask(tasks: vscode.Task[] = []) {
+				// Let setActiveConfiguration discover the upload task before the action runs.
+				const fetched = Promise.resolve(tasks);
+				sandbox.stub(vscode.tasks, 'fetchTasks').returns(fetched);
 				setActiveConfiguration(mockHardwareTask);
-			});
+				await fetched;
+			}
 
 			test('should perform build action for hardware', async () => {
+				await selectHardwareTask();
 				const actionItem = new apActionItem(
 					actionsProvider,
 					'Build Firmware',
@@ -653,16 +658,11 @@ suite('apActions Test Suite', () => {
 					'Build hardware firmware'
 				);
 
-				// Mock vscode.tasks.executeTask using sandbox
-				let taskExecuted = false;
-				sandbox.stub(vscode.tasks, 'executeTask').callsFake(async (task: vscode.Task) => {
-					taskExecuted = true;
-					assert.strictEqual(task, activeConfiguration);
-					return mockTaskExecution;
-				});
+				const executeTask = sandbox.stub(vscode.tasks, 'executeTask').resolves(mockTaskExecution);
 
 				actionItem.performAction();
-				assert.strictEqual(taskExecuted, true);
+				assert.strictEqual(executeTask.callCount, 1);
+				assert.strictEqual(executeTask.firstCall.args[0], mockHardwareTask);
 			});
 
 			test('should perform upload action for hardware', async () => {
@@ -681,20 +681,10 @@ suite('apActions Test Suite', () => {
 					runOptions: {}
 				};
 
-				sandbox.stub(vscode.tasks, 'fetchTasks').resolves([uploadTask]);
-				// Re-set active configuration to trigger activeUploadTask discovery
-				setActiveConfiguration(mockHardwareTask);
-				// Allow microtasks to complete
-				await new Promise(resolve => setTimeout(resolve, 10));
+				const otherTask = { ...uploadTask, name: 'Other Task-upload' };
+				await selectHardwareTask([otherTask, uploadTask]);
 
-				// Stub executeTask to assert the upload task is invoked
-				let taskExecuted = false;
-				let executedTask: vscode.Task | undefined;
-				sandbox.stub(vscode.tasks, 'executeTask').callsFake(async (task: vscode.Task) => {
-					taskExecuted = true;
-					executedTask = task;
-					return mockTaskExecution;
-				});
+				const executeTask = sandbox.stub(vscode.tasks, 'executeTask').resolves(mockTaskExecution);
 
 				const actionItem = new apActionItem(
 					actionsProvider,
@@ -705,11 +695,12 @@ suite('apActions Test Suite', () => {
 				);
 
 				actionItem.performAction();
-				assert.strictEqual(taskExecuted, true);
-				assert.strictEqual(executedTask, uploadTask);
+				assert.strictEqual(executeTask.callCount, 1);
+				assert.strictEqual(executeTask.firstCall.args[0], uploadTask);
 			});
 
 			test('should not allow run action for hardware configuration', async () => {
+				await selectHardwareTask();
 				const actionItem = new apActionItem(
 					actionsProvider,
 					'Run',
@@ -718,6 +709,8 @@ suite('apActions Test Suite', () => {
 					'Run hardware'
 				);
 
+				const executeTask = sandbox.stub(vscode.tasks, 'executeTask');
+				const showInputBox = sandbox.stub(vscode.window, 'showInputBox').resolves(undefined);
 				// Mock vscode.window.showInformationMessage using sandbox
 				let infoMessage = '';
 				sandbox.stub(vscode.window, 'showInformationMessage').callsFake((message: string) => {
@@ -726,6 +719,9 @@ suite('apActions Test Suite', () => {
 				});
 
 				actionItem.performAction();
+				assert.strictEqual(activeConfiguration, mockHardwareTask);
+				assert.strictEqual(executeTask.callCount, 0);
+				assert.strictEqual(showInputBox.callCount, 0);
 				assert.ok(infoMessage.includes('Run is only applicable for SITL configurations'));
 			});
 		});
@@ -794,45 +790,28 @@ suite('apActions Test Suite', () => {
 
 		// No teardown needed since sandbox handles cleanup
 
-		test('should successfully update task with simVehicleCommand', async () => {
-			let updatedTasks: any;
-			mockWorkspaceConfig.update = sandbox.stub().callsFake((key: string, value: any) => {
-				if (key === 'tasks') {
-					updatedTasks = value;
-				}
-				return Promise.resolve();
-			});
-
+		test('should successfully update task with simVehicleCommand', () => {
 			apActionItem.updateTaskWithSimVehicleCommand('sitl-copter', '--map --console');
 
-			// Wait for async operations
-			await new Promise(resolve => setTimeout(resolve, 10));
-
-			assert.ok(updatedTasks);
-			const updatedTask = updatedTasks.find((task: any) =>
-				task.configure === 'sitl' && task.target === 'copter'
-			);
-			assert.ok(updatedTask);
-			assert.strictEqual(updatedTask.simVehicleCommand, '--map --console');
+			assert.strictEqual(mockWorkspaceConfig.update.callCount, 1);
+			const [key, tasks, target] = mockWorkspaceConfig.update.firstCall.args;
+			assert.strictEqual(key, 'tasks');
+			assert.strictEqual(target, vscode.ConfigurationTarget.Workspace);
+			assert.strictEqual(tasks.length, 2);
+			assert.strictEqual(tasks[0].configName, 'sitl-copter');
+			assert.strictEqual(tasks[0].simVehicleCommand, '--map --console');
+			assert.strictEqual(tasks[1].configName, 'CubeOrange-plane');
+			assert.strictEqual(tasks[1].simVehicleCommand, undefined);
 		});
 
-		test('should handle task not found scenario', async () => {
-			let updateCalled = false;
-			mockWorkspaceConfig.update = sandbox.stub().callsFake(() => {
-				updateCalled = true;
-				return Promise.resolve();
-			});
-
+		test('should handle task not found scenario', () => {
 			apActionItem.updateTaskWithSimVehicleCommand('nonexistent-rover', '--test');
 
-			// Wait for async operations
-			await new Promise(resolve => setTimeout(resolve, 10));
-
-			// Update should not be called since task doesn't exist
-			assert.strictEqual(updateCalled, false);
+			assert.ok(mockWorkspaceConfig.get.calledWith('tasks'));
+			assert.strictEqual(mockWorkspaceConfig.update.callCount, 0);
 		});
 
-		test('should handle empty tasks array', async () => {
+		test('should handle empty tasks array', () => {
 			mockWorkspaceConfig.get = sandbox.stub().callsFake((key: string) => {
 				if (key === 'tasks') {
 					return [];
@@ -840,17 +819,10 @@ suite('apActions Test Suite', () => {
 				return undefined;
 			});
 
-			let updateCalled = false;
-			mockWorkspaceConfig.update = sandbox.stub().callsFake(() => {
-				updateCalled = true;
-			});
-
 			apActionItem.updateTaskWithSimVehicleCommand('sitl-copter', '--test');
 
-			// Wait for async operations
-			await new Promise(resolve => setTimeout(resolve, 10));
-
-			assert.strictEqual(updateCalled, false);
+			assert.ok(mockWorkspaceConfig.get.calledWith('tasks'));
+			assert.strictEqual(mockWorkspaceConfig.update.callCount, 0);
 		});
 	});
 
